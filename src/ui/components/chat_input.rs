@@ -92,6 +92,7 @@ impl ChatInputWidget {
             .input_validator(((storage.clone(), emotes.clone()), input_validator))
             .visual_indicator(visual_indicator)
             .input_suggester(((storage.clone(), emotes.clone()), input_suggester))
+            .emotes(emotes.clone())
             .build();
 
         let emote_picker = EmotePickerWidget::new(config.clone(), event_tx.clone(), emotes);

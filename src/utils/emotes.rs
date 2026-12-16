@@ -1,5 +1,7 @@
 use std::iter;
 
+use tui::text::Span;
+
 pub const PRIVATE_USE_UNICODE: char = '\u{10EEEE}';
 pub const ZERO_WIDTH_SPACE: char = '\u{200B}';
 pub const ZERO_WIDTH_SPACE_STR: &str = "\u{200B}";
@@ -70,9 +72,78 @@ impl UnicodePlaceholder {
     }
 }
 
+/// Render the input with emotes from `get_emote`, keeping the word at the cursor as text.
+pub fn emote_spans<'a>(
+    input: &'a str,
+    cursor: usize,
+    get_emote: impl Fn(&str) -> Option<Span<'a>>,
+) -> Vec<Span<'a>> {
+    let mut spans = vec![];
+    let mut start = 0;
+
+    for (i, word) in input.split(' ').enumerate() {
+        if i > 0 {
+            spans.push(Span::raw(" "));
+        }
+
+        let end = start + word.len();
+
+        let emote = if (start..=end).contains(&cursor) {
+            None
+        } else {
+            get_emote(word)
+        };
+
+        spans.push(emote.unwrap_or_else(|| Span::raw(word)));
+        start = end + 1;
+    }
+
+    spans
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn get_emote(word: &str) -> Option<Span<'static>> {
+        (word == "Kappa").then(|| Span::raw("EE"))
+    }
+
+    #[test]
+    fn emote_spans_emote_before_cursor() {
+        let spans = emote_spans("hi Kappa x", 10, get_emote);
+
+        assert_eq!(
+            spans,
+            vec![
+                Span::raw("hi"),
+                Span::raw(" "),
+                Span::raw("EE"),
+                Span::raw(" "),
+                Span::raw("x"),
+            ]
+        );
+    }
+
+    #[test]
+    fn emote_spans_emote_at_cursor_is_text() {
+        let spans = emote_spans("hi Kappa", 8, get_emote);
+
+        assert_eq!(
+            spans,
+            vec![Span::raw("hi"), Span::raw(" "), Span::raw("Kappa")]
+        );
+    }
+
+    #[test]
+    fn emote_spans_emote_after_cursor() {
+        let spans = emote_spans("hi Kappa", 1, get_emote);
+
+        assert_eq!(
+            spans,
+            vec![Span::raw("hi"), Span::raw(" "), Span::raw("EE")]
+        );
+    }
 
     #[test]
     fn emote_offset_zero_cell_width_does_not_panic() {

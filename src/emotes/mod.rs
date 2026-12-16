@@ -14,12 +14,16 @@ use tokio::sync::{
     oneshot::{Receiver as OSReceiver, Sender as OSSender},
 };
 use tracing::{error, info, warn};
+use tui::{style::Style, text::Span};
 
 use crate::{
     config::{CoreConfig, get_cache_dir},
     emotes::{downloader::get_emotes, graphics_protocol::Image},
     twitch::oauth::TwitchOauth,
-    utils::emotes::get_emote_offset,
+    utils::{
+        colors::u32_to_color,
+        emotes::{UnicodePlaceholder, get_emote_offset},
+    },
 };
 
 mod downloader;
@@ -282,6 +286,44 @@ pub fn load_picker_emote(
 
 pub fn display_emote(id: u32, pid: u32, cols: u16) -> Result<()> {
     graphics_protocol::Display::new(id, pid, cols).apply()
+}
+
+/// Unicode placeholder of an emote loaded with [`load_picker_emote`].
+pub fn picker_emote_span(emote: LoadedEmote, cell_size: (f32, f32)) -> Span<'static> {
+    let cols = (emote.width as f32 / cell_size.0).ceil() as usize;
+
+    #[cfg(not(target_os = "windows"))]
+    let style = Style::default()
+        .fg(u32_to_color(emote.hash))
+        .underline_color(u32_to_color(1));
+
+    #[cfg(target_os = "windows")]
+    let style = { Style::default().fg(u32_to_color(emote.hash)) };
+
+    Span::styled(UnicodePlaceholder::new(cols).string(), style)
+}
+
+/// Load the emote with the given name and get its unicode placeholder, if it is an emote.
+pub fn load_picker_emote_span(
+    word: &str,
+    emotes: &Emotes,
+    cell_size: (f32, f32),
+) -> Option<Span<'static>> {
+    let user_emotes = emotes.user_emotes.borrow();
+    let global_emotes = emotes.global_emotes.borrow();
+
+    let (filename, zero_width) = user_emotes.get(word).or_else(|| global_emotes.get(word))?;
+
+    let loaded_emote = load_picker_emote(
+        word,
+        filename,
+        *zero_width,
+        &mut emotes.info.borrow_mut(),
+        cell_size,
+    )
+    .ok()?;
+
+    Some(picker_emote_span(loaded_emote, cell_size))
 }
 
 pub fn overlay_emote(

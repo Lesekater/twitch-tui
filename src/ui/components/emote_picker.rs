@@ -15,15 +15,13 @@ use tui::{
 use super::utils::popup_area;
 use crate::{
     config::SharedCoreConfig,
-    emotes::{SharedEmotes, load_picker_emote},
+    emotes::{SharedEmotes, load_picker_emote, picker_emote_span},
     events::{Event, InternalEvent},
     ui::{
         components::{Component, utils::InputWidget},
         statics::TWITCH_MESSAGE_LIMIT,
     },
     utils::{
-        colors::u32_to_color,
-        emotes::UnicodePlaceholder,
         search::FUZZY_FINDER,
         styles::{NO_COLOR, SEARCH_STYLE, TITLE_STYLE},
         text::{TitleStyle, first_similarity_iter, title_line},
@@ -174,16 +172,6 @@ impl Component for EmotePickerWidget {
                     continue;
                 };
 
-                let cols = (loaded_emote.width as f32 / cell_size.0).ceil() as u16;
-
-                #[cfg(not(target_os = "windows"))]
-                let underline_style = Style::default()
-                    .fg(u32_to_color(loaded_emote.hash))
-                    .underline_color(u32_to_color(1));
-
-                #[cfg(target_os = "windows")]
-                let underline_style = { Style::default().fg(u32_to_color(loaded_emote.hash)) };
-
                 let mut row = name
                     .chars()
                     .enumerate()
@@ -197,10 +185,7 @@ impl Component for EmotePickerWidget {
                     .collect::<Vec<Span>>();
 
                 row.push(Span::raw(" - "));
-                row.push(Span::styled(
-                    UnicodePlaceholder::new(cols as usize).string(),
-                    underline_style,
-                ));
+                row.push(picker_emote_span(loaded_emote, cell_size));
 
                 items.push((name.clone(), ListItem::new(vec![Line::from(row)])));
             }

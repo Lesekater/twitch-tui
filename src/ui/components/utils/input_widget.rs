@@ -18,9 +18,11 @@ use tui::{
 use super::popup_area;
 use crate::{
     config::SharedCoreConfig,
+    emotes::{SharedEmotes, load_picker_emote_span},
     events::{Event, InternalEvent, Key},
     ui::{components::Component, statics::LINE_BUFFER_CAPACITY},
     utils::{
+        emotes::emote_spans,
         styles::NO_COLOR,
         text::{TitleStyle, get_cursor_position, title_line},
     },
@@ -53,6 +55,7 @@ pub struct InputWidget<T: Clone> {
     input_validator: Option<(T, InputValidator<T>)>,
     visual_indicator: Option<VisualValidator>,
     input_suggester: Option<(T, InputSuggester<T>)>,
+    emotes: Option<SharedEmotes>,
     suggestion: Option<String>,
 }
 
@@ -66,6 +69,7 @@ impl<T: Clone> InputWidget<T> {
         input_validator: Option<(T, InputValidator<T>)>,
         visual_indicator: Option<VisualValidator>,
         input_suggester: Option<(T, InputSuggester<T>)>,
+        emotes: Option<SharedEmotes>,
     ) -> Self {
         Self {
             config,
@@ -77,6 +81,7 @@ impl<T: Clone> InputWidget<T> {
             input_validator,
             visual_indicator,
             input_suggester,
+            emotes,
             suggestion: None,
         }
     }
@@ -123,11 +128,34 @@ impl<T: Clone> Display for InputWidget<T> {
     }
 }
 
+/// Render the input, displaying emotes as images if they are enabled.
+fn input_spans<'a>(input: &'a LineBuffer, emotes: Option<&SharedEmotes>) -> (Vec<Span<'a>>, usize) {
+    let Some(emotes) = emotes.filter(|emotes| emotes.enabled) else {
+        return (vec![Span::raw(input.as_str())], get_cursor_position(input));
+    };
+
+    let Some(cell_size) = emotes.cell_size() else {
+        return (vec![Span::raw(input.as_str())], get_cursor_position(input));
+    };
+
+    let spans = emote_spans(input.as_str(), input.pos(), |word| {
+        load_picker_emote_span(word, emotes, cell_size)
+    });
+
+    let before_cursor = input.as_str().get(..input.pos()).unwrap_or_default();
+    let cursor_pos = Line::from(emote_spans(before_cursor, input.pos(), |word| {
+        load_picker_emote_span(word, emotes, cell_size)
+    }))
+    .width();
+
+    (spans, cursor_pos)
+}
+
 impl<T: Clone> Component for InputWidget<T> {
     fn draw(&mut self, f: &mut Frame, area: Option<Rect>) -> Result<()> {
         let r = area.map_or_else(|| popup_area(f.area(), 60, 60), |a| a.clamp(f.area()));
 
-        let cursor_pos = get_cursor_position(&self.input);
+        let (input_spans, cursor_pos) = input_spans(&self.input, self.emotes.as_ref());
 
         f.set_cursor_position(LayoutPosition::new(
             (r.x + cursor_pos as u16 + 1).min(r.x + r.width.saturating_sub(2)),
@@ -164,9 +192,8 @@ impl<T: Clone> Component for InputWidget<T> {
                 },
             ));
 
-        let paragraph_lines = Line::from(vec![
-            Span::raw(current_input),
-            Span::styled(
+        let paragraph_lines = Line::from_iter(
+            input_spans.into_iter().chain([Span::styled(
                 self.suggestion
                     .as_ref()
                     .map_or_else(String::new, |suggestion_buffer| {
@@ -180,8 +207,8 @@ impl<T: Clone> Component for InputWidget<T> {
                         }
                     }),
                 Style::default().add_modifier(Modifier::DIM),
-            ),
-        ]);
+            )]),
+        );
 
         let paragraph = Paragraph::new(paragraph_lines)
             .block(block)
