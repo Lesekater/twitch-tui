@@ -92,6 +92,19 @@ pub fn first_similarity_iter<'a>(
         })
 }
 
+/// Complete the last word of the input with the first partial match, if any.
+pub fn complete_last_word<'a>(
+    input: &str,
+    candidates: impl Iterator<Item = &'a String>,
+) -> Option<String> {
+    match input.rsplit_once(' ') {
+        Some((prefix, word)) => {
+            first_similarity_iter(candidates, word).map(|completed| format!("{prefix} {completed}"))
+        }
+        None => first_similarity_iter(candidates, input),
+    }
+}
+
 /// <https://stackoverflow.com/a/38406885/>
 pub fn capitalize_first_char(s: &str) -> String {
     let mut c = s.chars();
@@ -244,6 +257,42 @@ mod tests {
     #[test]
     fn test_first_similarity_no_input_no_output() {
         let output = first_similarity(&[], "asdf");
+
+        assert_eq!(output, None);
+    }
+
+    #[test]
+    fn test_complete_last_word_some_output() {
+        let v = ["Kappa".to_string()];
+
+        let output = complete_last_word("hello Kap", v.iter());
+
+        assert_eq!(output, Some("hello Kappa".to_string()));
+    }
+
+    #[test]
+    fn test_complete_last_word_single_word() {
+        let v = ["Kappa".to_string()];
+
+        let output = complete_last_word("Kap", v.iter());
+
+        assert_eq!(output, Some("Kappa".to_string()));
+    }
+
+    #[test]
+    fn test_complete_last_word_trailing_space_no_output() {
+        let v = ["Kappa".to_string()];
+
+        let output = complete_last_word("hello ", v.iter());
+
+        assert_eq!(output, None);
+    }
+
+    #[test]
+    fn test_complete_last_word_no_output() {
+        let v = ["Kappa".to_string()];
+
+        let output = complete_last_word("hello blah", v.iter());
 
         assert_eq!(output, None);
     }

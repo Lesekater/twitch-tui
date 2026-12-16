@@ -13,14 +13,16 @@ use crate::{
         components::{Component, EmotePickerWidget, utils::InputWidget},
         statics::{SUPPORTED_COMMANDS, TWITCH_MESSAGE_LIMIT},
     },
-    utils::text::first_similarity,
+    utils::text::{complete_last_word, first_similarity},
 };
+
+type Items = (SharedStorage, SharedEmotes);
 
 pub struct ChatInputWidget {
     config: SharedCoreConfig,
     event_tx: Sender<Event>,
     storage: SharedStorage,
-    input: InputWidget<SharedStorage>,
+    input: InputWidget<Items>,
     emote_picker: EmotePickerWidget,
 }
 
@@ -46,7 +48,7 @@ impl ChatInputWidget {
         let visual_indicator =
             Box::new(|s: String| -> String { format!("{} / {}", s.len(), TWITCH_MESSAGE_LIMIT) });
 
-        let input_suggester = Box::new(|storage: SharedStorage, s: String| -> Option<String> {
+        let input_suggester = Box::new(|(storage, emotes): Items, s: String| -> Option<String> {
             let (command_str, command) = s.split_at_checked(1)?;
 
             match command_str {
@@ -74,7 +76,12 @@ impl ChatInputWidget {
 
                     possible_suggestion.map_or(default_suggestion, |s| Some(format!("@{s}")))
                 }
-                _ => None,
+                _ => {
+                    let user_emotes = emotes.user_emotes.borrow();
+                    let global_emotes = emotes.global_emotes.borrow();
+
+                    complete_last_word(&s, user_emotes.keys().chain(global_emotes.keys()))
+                }
             }
         });
 
@@ -82,9 +89,9 @@ impl ChatInputWidget {
             .config(config.clone())
             .event_tx(event_tx.clone())
             .title("Chat")
-            .input_validator((storage.clone(), input_validator))
+            .input_validator(((storage.clone(), emotes.clone()), input_validator))
             .visual_indicator(visual_indicator)
-            .input_suggester((storage.clone(), input_suggester))
+            .input_suggester(((storage.clone(), emotes.clone()), input_suggester))
             .build();
 
         let emote_picker = EmotePickerWidget::new(config.clone(), event_tx.clone(), emotes);
