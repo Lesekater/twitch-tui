@@ -1,0 +1,71 @@
+name: Sync with upstream
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+env:
+  UPSTREAM: https://github.com/Xithrius/twitch-tui.git
+  # Each branch is rebased onto the branch before it, main is rebased onto upstream.
+  BRANCHES: main
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          # Pushing upstream changes to workflow files requires a token with the workflow scope.
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Rebase branches
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM"
+          git fetch -q upstream main
+
+          drop_upstream_workflows() {
+            git ls-files .github/workflows | grep -vx .github/workflows/sync.yml | xargs -r git rm -q
+          }
+
+          finish_rebase() {
+            while [ -d "$(git rev-parse --git-path rebase-merge)" ]; do
+              if git diff --name-only --diff-filter=U | grep -qv '^\.github/workflows/'; then
+                git rebase --abort
+                echo "::error::Rebasing $1 has conflicts, rebase it manually."
+                exit 1
+              fi
+
+              drop_upstream_workflows
+
+              if git diff --cached --quiet; then
+                git rebase --skip || true
+              else
+                GIT_EDITOR=true git rebase --continue || true
+              fi
+            done
+          }
+
+          new_base=upstream/main
+          old_base=$(git merge-base origin/main upstream/main)
+
+          for branch in $BRANCHES; do
+            git checkout -q -B "$branch" "origin/$branch"
+            git rebase -q --onto "$new_base" "$old_base" || finish_rebase "$branch"
+
+            if [ "$branch" = main ]; then
+              drop_upstream_workflows
+              git diff --cached --quiet || git commit -qm "Removed upstream workflows"
+            fi
+
+            new_base=$branch
+            old_base=origin/$branch
+          done
+
+          git push --force-with-lease origin $BRANCHES
